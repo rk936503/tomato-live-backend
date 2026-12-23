@@ -1,0 +1,54 @@
+{
+  "name": "tomato-live",
+  "version": "0.1.0",
+  "description": "Order dispatch and live tracking backend",
+  "private": true,
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "prisma:generate": "prisma generate",
+    "db:migrate": "prisma migrate deploy",
+    "db:migrate:dev": "prisma migrate dev",
+    "build": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && prisma generate && nest build",
+    "typecheck": "tsc --noEmit",
+    "start:dev": "nest start --watch",
+    "start:worker:dev": "nest start --watch --entryFile worker",
+    "start:api": "node dist/main.js",
+    "start:worker": "node dist/worker.js",
+    "test": "jest",
+    "test:unit": "jest --selectProjects unit",
+    "test:integration": "jest --selectProjects integration --runInBand"
+  },
+  "dependencies": {
+    "@nestjs/bullmq": "11.0.5",
+    "@nestjs/common": "11.2.15",
+    "@nestjs/core": "11.2.15",
+    "@nestjs/platform-express": "11.2.15",
+    "@nestjs/swagger": "11.4.8",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "bullmq": "5.81.6",
+    "class-transformer": "0.5.1",
+    "class-validator": "0.15.1",
+    "dotenv": "18.0.10",
+    "ioredis": "5.11.1",
+    "pg": "8.23.1",
+    "prisma": "7.10.1",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "11.0.24",
+    "@nestjs/testing": "11.2.15",
+    "@types/express": "5.0.6",
+    "@types/jest": "30.0.0",
+    "@types/node": "22.20.8",
+    "@types/pg": "8.23.1",
+    "@types/supertest": "7.2.1",
+    "jest": "30.5.2",
+    "supertest": "7.3.2",
+    "ts-jest": "29.4.15",
+    "typescript": "5.9.3"
+  }
+}

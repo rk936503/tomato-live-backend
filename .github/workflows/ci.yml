@@ -1,0 +1,48 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_USER: tomato, POSTGRES_PASSWORD: tomato, POSTGRES_DB: tomato_test }
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U tomato" --health-interval 3s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://tomato:tomato@localhost:5432/tomato_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: npm run typecheck
+      - run: npm run db:migrate
+      - run: npm test -- --runInBand
+
+  # Builds the image and starts the whole stack the way a reviewer would.
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cp .env.example .env
+          sed -i "s/^JWT_SECRET=.*/JWT_SECRET=$(openssl rand -hex 32)/" .env
+      - run: docker compose up --build --detach
+      - name: Wait for database, Redis and worker to be up
+        run: |
+          for i in $(seq 1 30); do
+            curl -fsS localhost:3000/health | tee /tmp/health && grep -q '"status":"ok"' /tmp/health && exit 0
+            sleep 2
+          done
+          exit 1
+      - if: failure()
+        run: docker compose logs
