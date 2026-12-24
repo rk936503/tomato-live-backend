@@ -1,25 +1,12 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
-import { AppModule } from '../../src/app.module';
-import { configureApp } from '../../src/app.setup';
-import { Env, loadEnv } from '../../src/config/env';
 import { RedisService } from '../../src/redis/redis.service';
 import { WORKER_HEARTBEAT_KEY } from '../../src/worker/worker-heartbeat.service';
 import { WorkerModule } from '../../src/worker/worker.module';
+import { startApi } from '../helpers/app';
 
 const CLOSED_PORT = 1; // Nothing listens here, so connections are refused.
-
-async function startApi(overrides: Partial<Env> = {}): Promise<INestApplication> {
-  const env = Object.assign(loadEnv(process.env), overrides);
-  const testing = await Test.createTestingModule({ imports: [AppModule] })
-    .overrideProvider(Env)
-    .useValue(env)
-    .compile();
-  const app = testing.createNestApplication();
-  configureApp(app);
-  return app.init();
-}
 
 describe('GET /health (real PostgreSQL and Redis)', () => {
   let app: INestApplication | undefined;

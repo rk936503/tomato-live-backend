@@ -10,6 +10,8 @@ export class RedisService implements OnModuleDestroy {
 
   constructor(env: Env) {
     this.client = new Redis(env.REDIS_URL, {
+      // Look up IPv4 and IPv6. Railway's private network can be IPv6-only.
+      family: 0,
       // ioredis keeps reconnecting in the background, but each command fails
       // quickly during an outage instead of queueing up in memory.
       maxRetriesPerRequest: 1,

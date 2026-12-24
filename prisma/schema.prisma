@@ -1,4 +1,10 @@
-// Models are added in Phase 2. The connection URL lives in prisma.config.ts.
+// Conventions
+// - All money is an integer number of paise (100 = ₹1).
+// - customers, restaurants and riders use the user's ID as their primary key,
+//   so the ID in a JWT is also the actor's ID in URLs.
+// - Partial unique indexes and CHECK constraints cannot be written here. They
+//   are in the SQL migrations and marked below with "SQL:".
+
 generator client {
   provider     = "prisma-client"
   output       = "../src/generated/prisma"
@@ -7,4 +13,307 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+enum UserRole {
+  CUSTOMER
+  RESTAURANT
+  RIDER
+  ADMIN
+
+  @@map("user_role")
+}
+
+enum OrderStatus {
+  PLACED
+  ACCEPTED
+  READY
+  PICKED_UP
+  DELIVERED
+  CANCELLED
+
+  @@map("order_status")
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  REFUND_PENDING
+
+  @@map("payment_status")
+}
+
+enum OfferStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  WITHDRAWN
+
+  @@map("offer_status")
+}
+
+enum AssignmentStatus {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+
+  @@map("assignment_status")
+}
+
+enum OrderEventType {
+  ORDER_PLACED
+  PAYMENT_SUCCEEDED
+  STATUS_CHANGED
+  OFFER_CREATED
+  OFFER_REJECTED
+  OFFER_EXPIRED
+  OFFER_WITHDRAWN
+  RIDER_ASSIGNED
+  DISPATCH_STALLED
+
+  @@map("order_event_type")
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  /// Stored in lower case.
+  email        String   @unique
+  /// Null for evaluation actors: they only ever use issued tokens.
+  passwordHash String?  @map("password_hash")
+  name         String
+  role         UserRole
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  customer           Customer?
+  restaurant         Restaurant?
+  rider              Rider?
+  idempotencyRecords IdempotencyRecord[]
+
+  @@map("users")
+}
+
+model Customer {
+  id         String @id @db.Uuid
+  /// Default drop-off point, used when an order does not give one.
+  defaultLat Float? @map("default_lat")
+  defaultLng Float? @map("default_lng")
+
+  user   User    @relation(fields: [id], references: [id], onDelete: Cascade)
+  orders Order[]
+
+  @@map("customers")
+}
+
+model Restaurant {
+  id  String @id @db.Uuid
+  lat Float
+  lng Float
+
+  user      User       @relation(fields: [id], references: [id], onDelete: Cascade)
+  menuItems MenuItem[]
+  orders    Order[]
+
+  @@map("restaurants")
+}
+
+model Rider {
+  id          String @id @db.Uuid
+  capacity    Int    @default(2)
+  /// Pending offers + active assignments.
+  /// SQL: CHECK (current_load BETWEEN 0 AND capacity)
+  currentLoad Int    @default(0) @map("current_load")
+
+  user            User                   @relation(fields: [id], references: [id], onDelete: Cascade)
+  offers          DeliveryOffer[]
+  assignments     Assignment[]
+  locationHistory RiderLocationHistory[]
+
+  @@map("riders")
+}
+
+model MenuItem {
+  id           String   @id @default(uuid()) @db.Uuid
+  restaurantId String   @map("restaurant_id") @db.Uuid
+  name         String
+  /// Paise. SQL: CHECK (price > 0)
+  price        Int
+  available    Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  restaurant Restaurant  @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  orderItems OrderItem[]
+
+  @@index([restaurantId])
+  @@map("menu_items")
+}
+
+model Order {
+  id             String      @id @default(uuid()) @db.Uuid
+  customerId     String      @map("customer_id") @db.Uuid
+  restaurantId   String      @map("restaurant_id") @db.Uuid
+  status         OrderStatus @default(PLACED)
+  /// Paise. SQL: CHECK (total > 0)
+  total          Int
+  dropoffLat     Float       @map("dropoff_lat")
+  dropoffLng     Float       @map("dropoff_lng")
+  dropoffAddress String?     @map("dropoff_address")
+  /// Dispatch pass number. A new round lets riders who timed out be asked again.
+  dispatchRound  Int         @default(1) @map("dispatch_round")
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  acceptedAt     DateTime?   @map("accepted_at") @db.Timestamptz(3)
+  readyAt        DateTime?   @map("ready_at") @db.Timestamptz(3)
+  pickedUpAt     DateTime?   @map("picked_up_at") @db.Timestamptz(3)
+  deliveredAt    DateTime?   @map("delivered_at") @db.Timestamptz(3)
+  cancelledAt    DateTime?   @map("cancelled_at") @db.Timestamptz(3)
+
+  customer      Customer        @relation(fields: [customerId], references: [id])
+  restaurant    Restaurant      @relation(fields: [restaurantId], references: [id])
+  items         OrderItem[]
+  payment       Payment?
+  offers        DeliveryOffer[]
+  assignments   Assignment[]
+  events        OrderEvent[]
+  webhookEvents WebhookEvent[]
+
+  @@index([customerId, createdAt])
+  @@index([restaurantId, status])
+  @@index([status, readyAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id         String  @id @default(uuid()) @db.Uuid
+  orderId    String  @map("order_id") @db.Uuid
+  menuItemId String? @map("menu_item_id") @db.Uuid
+  /// Name and price are copied, so later menu edits never change an old order.
+  name       String
+  /// Paise. SQL: CHECK (unit_price > 0)
+  unitPrice  Int     @map("unit_price")
+  /// SQL: CHECK (quantity > 0)
+  quantity   Int
+
+  order    Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem MenuItem? @relation(fields: [menuItemId], references: [id])
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+/// SQL: at most one PENDING offer per order (partial unique index).
+model DeliveryOffer {
+  id             String      @id @default(uuid()) @db.Uuid
+  orderId        String      @map("order_id") @db.Uuid
+  riderId        String      @map("rider_id") @db.Uuid
+  round          Int
+  status         OfferStatus @default(PENDING)
+  distanceMeters Int         @map("distance_meters")
+  expiresAt      DateTime    @map("expires_at") @db.Timestamptz(3)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  respondedAt    DateTime?   @map("responded_at") @db.Timestamptz(3)
+
+  order      Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  rider      Rider       @relation(fields: [riderId], references: [id])
+  assignment Assignment?
+
+  @@unique([orderId, riderId, round])
+  @@index([riderId, status])
+  @@index([status, expiresAt])
+  @@map("delivery_offers")
+}
+
+/// SQL: at most one non-cancelled assignment per order (partial unique index).
+model Assignment {
+  id         String           @id @default(uuid()) @db.Uuid
+  orderId    String           @map("order_id") @db.Uuid
+  riderId    String           @map("rider_id") @db.Uuid
+  offerId    String           @unique @map("offer_id") @db.Uuid
+  status     AssignmentStatus @default(ACTIVE)
+  assignedAt DateTime         @default(now()) @map("assigned_at") @db.Timestamptz(3)
+  endedAt    DateTime?        @map("ended_at") @db.Timestamptz(3)
+
+  order Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  rider Rider         @relation(fields: [riderId], references: [id])
+  offer DeliveryOffer @relation(fields: [offerId], references: [id])
+
+  @@index([orderId])
+  @@index([riderId, status])
+  @@map("assignments")
+}
+
+/// Created as PENDING together with its order.
+model Payment {
+  id        String        @id @default(uuid()) @db.Uuid
+  orderId   String        @unique @map("order_id") @db.Uuid
+  /// Paise. SQL: CHECK (amount > 0)
+  amount    Int
+  status    PaymentStatus @default(PENDING)
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  paidAt    DateTime?     @map("paid_at") @db.Timestamptz(3)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("payments")
+}
+
+/// The provider's event ID is the primary key, so a replay cannot be inserted.
+model WebhookEvent {
+  id         String   @id
+  type       String
+  orderId    String?  @map("order_id") @db.Uuid
+  payload    Json
+  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+
+  order Order? @relation(fields: [orderId], references: [id])
+
+  @@index([orderId])
+  @@map("webhook_events")
+}
+
+model IdempotencyRecord {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  key         String
+  /// Detects the same key being reused with a different body.
+  requestHash String   @map("request_hash")
+  response    Json
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+  @@map("idempotency_records")
+}
+
+/// Sampled history. The live position is in Redis.
+model RiderLocationHistory {
+  id         BigInt   @id @default(autoincrement())
+  riderId    String   @map("rider_id") @db.Uuid
+  lat        Float
+  lng        Float
+  recordedAt DateTime @map("recorded_at") @db.Timestamptz(3)
+
+  rider Rider @relation(fields: [riderId], references: [id], onDelete: Cascade)
+
+  @@index([riderId, recordedAt])
+  @@map("rider_location_history")
+}
+
+/// Append-only log for audit, SSE replay and delay analysis.
+model OrderEvent {
+  id        BigInt         @id @default(autoincrement())
+  orderId   String         @map("order_id") @db.Uuid
+  type      OrderEventType
+  /// User who caused the event. Null means the system did.
+  actorId   String?        @map("actor_id") @db.Uuid
+  data      Json           @default("{}")
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, id])
+  @@map("order_events")
 }

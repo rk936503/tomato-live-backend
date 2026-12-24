@@ -26,6 +26,8 @@ jobs:
       - run: npm run build
       - run: npm run typecheck
       - run: npm run db:migrate
+      - name: Check that the migrations match schema.prisma
+        run: npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
       - run: npm test -- --runInBand
 
   # Builds the image and starts the whole stack the way a reviewer would.
