@@ -1,7 +1,7 @@
 import { INestApplication, Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { AppModule } from '../../src/app.module';
-import { configureApp } from '../../src/app.setup';
+import { APP_OPTIONS, configureApp } from '../../src/app.setup';
 import { Env, loadEnv } from '../../src/config/env';
 import type { PrismaService } from '../../src/prisma/prisma.service';
 import { assertSafeTestTargets } from '../support/test-env';
@@ -19,7 +19,7 @@ export async function startApi(
     .overrideProvider(Env)
     .useValue(env)
     .compile();
-  const app = testing.createNestApplication();
+  const app = testing.createNestApplication(APP_OPTIONS);
   configureApp(app);
   return app.init();
 }

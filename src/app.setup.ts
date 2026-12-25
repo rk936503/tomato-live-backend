@@ -1,7 +1,10 @@
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, NestApplicationOptions } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { ErrorFilter } from './common/error.filter';
 import { createValidationPipe } from './common/validation.pipe';
+
+/** rawBody keeps the exact request bytes, which webhook signatures are made from. */
+export const APP_OPTIONS: NestApplicationOptions = { rawBody: true };
 
 /** HTTP settings shared by main.ts and the integration tests. */
 export function configureApp(app: INestApplication): void {

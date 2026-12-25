@@ -4,6 +4,7 @@ import request from 'supertest';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { Actor, CITY, createActor } from '../helpers/actors';
 import { clearDatabase, startApi } from '../helpers/app';
+import { paymentEvent, sendPayment } from '../helpers/payments';
 
 describe('Orders', () => {
   let app: INestApplication; // EVAL_MODE=false: how a real deployment behaves
@@ -30,9 +31,10 @@ describe('Orders', () => {
     expect(response.status).toBe(status);
   };
 
-  /** The payment webhook arrives in the next phase, so mark the order paid directly. */
-  const pay = (orderId: string) =>
-    prisma.payment.update({ where: { orderId }, data: { status: 'PAID', paidAt: new Date() } });
+  const pay = async (orderId: string) => {
+    const { total } = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
+    await sendPayment(app, paymentEvent(orderId, total)).expect(200);
+  };
 
   const newOrder = async (): Promise<string> => (await place(basicOrder()).expect(201)).body.id;
 
@@ -275,7 +277,7 @@ describe('Orders', () => {
       expect(await riderLoad()).toBe(0);
       const events = await prisma.orderEvent.findMany({ where: { orderId: id }, orderBy: { id: 'asc' } });
       expect(events.map((e) => (e.data as { to?: string }).to ?? e.type)).toEqual([
-        'ORDER_PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED',
+        'ORDER_PLACED', 'PAYMENT_SUCCEEDED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED',
       ]);
     });
 

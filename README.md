@@ -2,8 +2,8 @@
 
 Order dispatch and live tracking backend. NestJS, PostgreSQL, Redis, BullMQ.
 
-**Status: Phase 3 of 10.** Working so far: accounts, roles, menus, orders and `GET /health`.
-Not built yet: payment webhook, rider locations, dispatch, tracking and AI support.
+**Working so far:** accounts, roles, menus, orders, the payment webhook and `GET /health`.
+Not built yet: rider locations, dispatch, tracking and AI support.
 
 ## Run with Docker
 
@@ -118,6 +118,40 @@ With `EVAL_MODE=true`, `POST /api/orders` also accepts items without a menu, bec
 restaurants have none: `{"name": "Thali", "price": 100, "quantity": 1}`. The price is in
 paise for one unit. Common spellings such as `restaurantId`, `qty` and `latitude` also work.
 All of this is in `src/eval/eval-order-format.ts`. With `EVAL_MODE=false` it is rejected.
+
+## Payment webhook
+
+`POST /api/payments/webhook` needs no token. The signature proves who the sender is.
+
+```
+X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>
+```
+
+Send a signed test payment (reads `WEBHOOK_SECRET` from `.env`):
+
+```bash
+node scripts/send-payment.js http://localhost:3000 <order id> <amount in paise>
+```
+
+How the signature is made, in Node:
+
+```js
+const t = Math.floor(Date.now() / 1000);
+const v1 = crypto.createHmac('sha256', secret).update(`${t}.${body}`).digest('hex');
+```
+
+| Case | Response |
+|---|---|
+| Payment recorded | 200 `processed` |
+| A new event for an order that is already paid | 200 `already_paid`, nothing paid again |
+| Event type other than `payment.succeeded` | 200 `ignored` |
+| Missing or wrong signature | 401 `INVALID_SIGNATURE` |
+| Signed more than 300 seconds from now | 401 `SIGNATURE_EXPIRED` |
+| Event ID already processed | 409 `EVENT_ALREADY_PROCESSED`, nothing changes |
+| Amount differs from the order total | 422 `AMOUNT_MISMATCH` |
+
+A failed event does not use up its ID, so a corrected one can be sent again. A payment for a
+cancelled order is recorded as `REFUND_PENDING`.
 
 ## Money
 
