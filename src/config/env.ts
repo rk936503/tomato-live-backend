@@ -4,6 +4,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   Matches,
@@ -43,6 +44,13 @@ export class Env {
   @IsBoolean({ message: 'EVAL_MODE must be "true" or "false"' })
   EVAL_MODE: boolean = false;
 
+  /** How far from the restaurant to look for riders. */
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0.1)
+  @Max(100)
+  DISPATCH_RADIUS_KM: number = 5;
+
   @IsOptional()
   @IsString()
   LLM_API_KEY?: string;
@@ -59,6 +67,7 @@ export function loadEnv(source: NodeJS.ProcessEnv): Env {
     'JWT_SECRET',
     'WEBHOOK_SECRET',
     'EVAL_MODE',
+    'DISPATCH_RADIUS_KM',
     'LLM_API_KEY',
   ]) {
     const value = source[key];

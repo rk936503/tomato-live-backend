@@ -5,6 +5,7 @@ import { RedisService } from '../../src/redis/redis.service';
 import { WORKER_HEARTBEAT_KEY } from '../../src/worker/worker-heartbeat.service';
 import { WorkerModule } from '../../src/worker/worker.module';
 import { startApi } from '../helpers/app';
+import { UnreliableRedis } from '../helpers/unreliable-redis';
 
 const CLOSED_PORT = 1; // Nothing listens here, so connections are refused.
 
@@ -48,11 +49,28 @@ describe('GET /health (real PostgreSQL and Redis)', () => {
     expect(response.text).not.toMatch(/hunter2|ECONNREFUSED/);
   });
 
-  it('returns 503 when Redis is down', async () => {
-    app = await startApi({ REDIS_URL: `redis://localhost:${CLOSED_PORT}` });
-    const response = await request(app.getHttpServer()).get('/health').expect(503);
+  it('returns 503 while Redis is down, and recovers by itself', async () => {
+    const redis = new UnreliableRedis();
+    await redis.start();
+    app = await startApi({ REDIS_URL: redis.url });
+    const server = app.getHttpServer();
+    const redisStatus = async () => (await request(server).get('/health')).body.checks.redis;
+    expect(await redisStatus()).toBe('up');
+
+    await redis.stop();
+    const response = await request(server).get('/health').expect(503);
     expect(response.body.checks).toEqual({ database: 'up', redis: 'down', worker: 'down' });
-  });
+
+    await redis.start();
+    const deadline = Date.now() + 10_000;
+    while ((await redisStatus()) !== 'up' && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    expect(await redisStatus()).toBe('up');
+    await app.close();
+    app = undefined;
+    await redis.stop();
+  }, 20_000);
 
   it('serves the OpenAPI document at /docs', async () => {
     app = await startApi();

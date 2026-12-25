@@ -2,8 +2,8 @@
 
 Order dispatch and live tracking backend. NestJS, PostgreSQL, Redis, BullMQ.
 
-**Working so far:** accounts, roles, menus, orders, the payment webhook and `GET /health`.
-Not built yet: rider locations, dispatch, tracking and AI support.
+**Working so far:** accounts, roles, menus, orders, payment webhook, rider locations, dispatch and `GET /health`.
+Not built yet: live tracking, AI support, evaluation hooks and the load simulator.
 
 ## Run with Docker
 
@@ -153,6 +153,30 @@ const v1 = crypto.createHmac('sha256', secret).update(`${t}.${body}`).digest('he
 A failed event does not use up its ID, so a corrected one can be sent again. A payment for a
 cancelled order is recorded as `REFUND_PENDING`.
 
+## Riders and dispatch
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/riders/:id/location` | Send `{"lat": 30.7333, "lng": 76.7794}` every 5 seconds |
+| `GET /api/riders/:id/offers` | List offers that can still be accepted |
+| `POST /api/riders/:id/offers/:offerId/accept` | Accept within 30 seconds |
+| `POST /api/riders/:id/offers/:offerId/reject` | Refuse, so the next rider is asked now |
+
+Riders can only act for themselves. After 60 seconds without a ping, a rider is offline.
+
+When an order becomes READY, the API adds a job to the queue. The worker then:
+
+1. finds online riders within `DISPATCH_RADIUS_KM` (default 5) of the restaurant, nearest first;
+2. offers the order to the first one with a free slot, and holds that slot;
+3. moves on if the rider refuses or 30 seconds pass.
+
+If no rider is free, it tries again after 1 second, then every 5 seconds, and more slowly after
+10 minutes. An order that waits 15 minutes is flagged with a `DISPATCH_STALLED` event. After
+24 hours the worker stops trying.
+
+A pending offer counts towards capacity. PostgreSQL locks and constraints, not Redis, make sure
+that an order never gets two riders and a rider never exceeds capacity.
+
 ## Money
 
 All amounts are whole numbers of paise. `100` means ₹1.00.
@@ -175,6 +199,7 @@ One project with four services: Postgres, Redis, `api` and `worker`.
    | `JWT_SECRET` | Output of `openssl rand -hex 32`, the same on both |
    | `WEBHOOK_SECRET` | `whsec_aiopen_r2_test` |
    | `EVAL_MODE` | `true` |
+   | `DISPATCH_RADIUS_KM` | Optional, default `5` |
 
    The names before the dot must match your database service names. Railway sets `PORT`.
 5. Generate a public domain for `api` only. The worker needs none.

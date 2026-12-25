@@ -10,8 +10,14 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
       adapter: new PrismaPg({
         connectionString: env.DATABASE_URL,
         // Fail quickly when the database is unreachable instead of hanging a request.
-        connectionTimeoutMillis: 3000,
+        connectionTimeoutMillis: 10_000,
+        max: 20,
+        // Prisma sends times in UTC without saying so. A server set to another time
+        // zone would misread them, so every connection is switched to UTC.
+        options: '-c TimeZone=UTC',
       }),
+      // In a burst, wait for a free connection instead of failing after 2 seconds.
+      transactionOptions: { maxWait: 10_000, timeout: 10_000 },
     });
   }
 

@@ -2,8 +2,10 @@ import { createHash } from 'node:crypto';
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import type { AuthUser } from '../auth/auth.types';
 import { AppException } from '../common/app.exception';
+import { DispatchQueue } from '../dispatch/dispatch.queue';
 import { type OrderStatus, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { releaseSlot } from '../riders/rider-slots';
 import { restaurantNotFound } from '../restaurants/restaurants.service';
 import type { OrderRequest } from './create-order.pipe';
 import { decide } from './order-state-machine';
@@ -24,7 +26,10 @@ interface OrderLine {
 export class OrdersService {
   private readonly logger = new Logger(OrdersService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly dispatchQueue: DispatchQueue,
+  ) {}
 
   // ---------------------------------------------------------------- create
 
@@ -184,6 +189,14 @@ export class OrdersService {
   // ---------------------------------------------------------------- status
 
   async changeStatus(user: AuthUser, orderId: string, to: OrderStatus): Promise<OrderDto> {
+    const order = await this.applyStatus(user, orderId, to);
+    // After the commit, so the worker can see the new status. A repeated READY
+    // adds nothing: the job already exists, or dispatch finds nothing to do.
+    if (order.status === 'READY') this.dispatchQueue.start(orderId);
+    return order;
+  }
+
+  private applyStatus(user: AuthUser, orderId: string, to: OrderStatus): Promise<OrderDto> {
     return this.prisma.$transaction(async (tx) => {
       // Lock the row. Requests for the same order now run one at a time, so the
       // checks below cannot be invalidated by another request.
@@ -285,10 +298,6 @@ export class OrdersService {
       data: { status: 'REFUND_PENDING' },
     });
   }
-}
-
-async function releaseSlot(tx: Prisma.TransactionClient, riderId: string): Promise<void> {
-  await tx.rider.update({ where: { id: riderId }, data: { currentLoad: { decrement: 1 } } });
 }
 
 /**

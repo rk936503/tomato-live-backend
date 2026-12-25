@@ -60,6 +60,15 @@ describe('database constraints', () => {
     expect(typeof order.events[0].id).toBe('bigint');
   });
 
+  it('agrees with the database about the time, whatever the server time zone is', async () => {
+    const now = new Date();
+    const [row] = await prisma.$queryRaw<{ zone: string; offset: number }[]>`
+      SELECT current_setting('TimeZone') AS zone,
+        abs(extract(epoch FROM clock_timestamp() - ${now}::timestamptz))::float AS offset`;
+    expect(row.zone).toBe('UTC');
+    expect(row.offset).toBeLessThan(5);
+  });
+
   it('allows one pending offer per order, even when two arrive together', async () => {
     const results = await Promise.allSettled(riders.map((rider) => offer(rider)));
     expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
