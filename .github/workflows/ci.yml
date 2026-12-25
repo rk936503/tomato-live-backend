@@ -6,18 +6,6 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env: { POSTGRES_USER: tomato, POSTGRES_PASSWORD: tomato, POSTGRES_DB: tomato_test }
-        ports: ['5432:5432']
-        options: --health-cmd "pg_isready -U tomato" --health-interval 3s --health-retries 20
-      redis:
-        image: redis:7-alpine
-        ports: ['6379:6379']
-        options: --health-cmd "redis-cli ping" --health-interval 3s --health-retries 20
-    env:
-      DATABASE_URL: postgresql://tomato:tomato@localhost:5432/tomato_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,10 +13,12 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run typecheck
-      - run: npm run db:migrate
+      - run: npm run test:setup
       - name: Check that the migrations match schema.prisma
         run: npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
-      - run: npm test -- --runInBand
+        env:
+          DATABASE_URL: postgresql://tomato@127.0.0.1:55432/tomato_test
+      - run: npm test
 
   # Builds the image and starts the whole stack the way a reviewer would.
   docker:

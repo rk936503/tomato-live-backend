@@ -5,4 +5,6 @@ src/generated/
 .env
 .env.*
 !.env.example
+# Local throwaway test settings, no secrets.
+!.env.test
 *.log

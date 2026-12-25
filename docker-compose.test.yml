@@ -1,0 +1,33 @@
+# PostgreSQL and Redis for `npm test`. Separate from the development stack.
+# Data lives in memory (tmpfs) and there are no volumes, so every new container
+# starts empty and old credentials can never be left behind.
+name: tomato-live-test
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: tomato
+      POSTGRES_DB: tomato_test
+      # No password. Acceptable only because the port is bound to 127.0.0.1
+      # and the data is disposable.
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports: ['127.0.0.1:55432:5432']
+    tmpfs: ['/var/lib/postgresql/data']
+    healthcheck:
+      # -h matters: during first start a temporary server answers on the
+      # socket only, and would look ready too early.
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'tomato', '-d', 'tomato_test']
+      interval: 1s
+      timeout: 3s
+      retries: 60
+
+  redis:
+    image: redis:7-alpine
+    command: ['redis-server', '--save', '', '--maxmemory-policy', 'noeviction']
+    ports: ['127.0.0.1:56379:6379']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 1s
+      timeout: 3s
+      retries: 60

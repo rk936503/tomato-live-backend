@@ -14,6 +14,7 @@ const CODE_BY_STATUS: Record<number, string> = {
   404: 'NOT_FOUND',
   409: 'CONFLICT',
   413: 'PAYLOAD_TOO_LARGE',
+  422: 'UNPROCESSABLE',
   415: 'UNSUPPORTED_MEDIA_TYPE',
 };
 

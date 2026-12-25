@@ -2,7 +2,8 @@
 
 Order dispatch and live tracking backend. NestJS, PostgreSQL, Redis, BullMQ.
 
-**Status: Phase 2 of 10.** Working so far: accounts, login, roles, the database schema and `GET /health`.
+**Status: Phase 3 of 10.** Working so far: accounts, roles, menus, orders and `GET /health`.
+Not built yet: payment webhook, rider locations, dispatch, tracking and AI support.
 
 ## Run with Docker
 
@@ -30,12 +31,23 @@ npm run start:worker:dev   # worker, in a second terminal
 
 ## Tests
 
-Tests use the `tomato_test` database and Redis database 1.
+Docker must be running. No `.env` file is needed.
 
 ```bash
-npm run typecheck
+npm ci
+npm run prisma:generate
+npm run test:setup      # start the test PostgreSQL and Redis, apply migrations
 npm test
+npm run test:teardown   # stop them when you are done
 ```
+
+Run `npm run test:setup` again after a restart or a new migration.
+
+- Tests have their own containers (`docker-compose.test.yml`) on ports 55432 and 56379, so
+  they never touch your development data or another PostgreSQL on your computer.
+- All settings come from `.env.test`. Shell variables and `.env` are ignored.
+- Tests delete data, so they refuse to run unless both servers are on this computer and the
+  database name ends in `_test`.
 
 ## Health
 
@@ -67,6 +79,45 @@ Every error has the same shape:
 ```json
 { "success": false, "error": { "code": "VALIDATION_ERROR", "message": "email must be an email" } }
 ```
+
+## Menus and orders
+
+| Endpoint | Access |
+|---|---|
+| `GET /api/restaurants` | Any signed-in user |
+| `GET /api/restaurants/:id/menu` | Any signed-in user |
+| `POST /api/restaurants/:id/menu` | That restaurant, admin |
+| `PATCH /api/restaurants/:id/menu/:itemId` | That restaurant, admin |
+| `POST /api/orders` | Customer. Needs an `Idempotency-Key` header |
+| `GET /api/orders/:id` | Its customer, restaurant, assigned rider, admin |
+| `POST /api/orders/:id/status` | See below |
+
+```bash
+curl -X POST localhost:3000/api/orders \
+  -H "Authorization: Bearer $CUSTOMER_TOKEN" \
+  -H "Idempotency-Key: order-1" -H "Content-Type: application/json" \
+  -d '{"restaurant_id":"<id>","items":[{"menu_item_id":"<id>","quantity":2}],
+       "dropoff":{"lat":30.741,"lng":76.768}}'
+```
+
+| Status change | Who | Condition |
+|---|---|---|
+| PLACED → ACCEPTED | Restaurant | Payment succeeded |
+| ACCEPTED → READY | Restaurant | |
+| READY → PICKED_UP → DELIVERED | Assigned rider | A rider is assigned |
+| PLACED → CANCELLED | Customer, restaurant | |
+| ACCEPTED or READY → CANCELLED | Restaurant | |
+
+Admins can make any of these moves, with the same conditions. Sending the current status
+again returns 200 and changes nothing. Cancelling a paid order sets `payment_status` to
+`REFUND_PENDING`; there is no real payment provider to send the refund.
+
+### Evaluation mode difference
+
+With `EVAL_MODE=true`, `POST /api/orders` also accepts items without a menu, because test
+restaurants have none: `{"name": "Thali", "price": 100, "quantity": 1}`. The price is in
+paise for one unit. Common spellings such as `restaurantId`, `qty` and `latitude` also work.
+All of this is in `src/eval/eval-order-format.ts`. With `EVAL_MODE=false` it is rejected.
 
 ## Money
 

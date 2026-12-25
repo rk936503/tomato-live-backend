@@ -1,6 +1,6 @@
 {
   "name": "tomato-live",
-  "version": "0.2.0",
+  "version": "0.3.1",
   "description": "Order dispatch and live tracking backend",
   "private": true,
   "engines": {
@@ -17,9 +17,11 @@
     "start:worker:dev": "nest start --watch --entryFile worker",
     "start:api": "node dist/main.js",
     "start:worker": "node dist/worker.js",
+    "test:setup": "node scripts/test-setup.js",
     "test": "jest",
     "test:unit": "jest --selectProjects unit",
-    "test:integration": "jest --selectProjects integration --runInBand"
+    "test:integration": "jest --selectProjects integration",
+    "test:teardown": "docker compose -f docker-compose.test.yml down"
   },
   "dependencies": {
     "@nestjs/bullmq": "11.0.5",
