@@ -1,5 +1,5 @@
 import { BullModule, InjectQueue } from '@nestjs/bullmq';
-import { Injectable, Logger, Module } from '@nestjs/common';
+import { Injectable, Logger, Module, OnModuleDestroy } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import { Env } from '../config/env';
 
@@ -10,14 +10,33 @@ export interface DispatchJobData {
 }
 
 /**
+ * BullMQ throws an unhandled error if it is closed while still connecting, so a
+ * very early shutdown would crash. Call this first. If Redis is unreachable, it
+ * gives up after 2 seconds, because then the connection never becomes ready.
+ */
+export async function settleBeforeClose(target: { waitUntilReady(): Promise<unknown> }): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([
+    target.waitUntilReady().catch(() => undefined),
+    new Promise((resolve) => (timer = setTimeout(resolve, 2_000))),
+  ]);
+  clearTimeout(timer);
+}
+
+/**
  * Starts dispatch without waiting for it. The API only ever adds jobs here; the
  * worker process does the work.
  */
 @Injectable()
-export class DispatchQueue {
+export class DispatchQueue implements OnModuleDestroy {
   private readonly logger = new Logger(DispatchQueue.name);
 
   constructor(@InjectQueue(DISPATCH_QUEUE) private readonly queue: Queue<DispatchJobData>) {}
+
+  /** Runs before Nest closes the queue in onApplicationShutdown. */
+  onModuleDestroy(): Promise<void> {
+    return settleBeforeClose(this.queue);
+  }
 
   /**
    * Each order has at most one job, because the order ID is the job ID. Adding

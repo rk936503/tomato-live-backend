@@ -3,6 +3,7 @@ import { AppException } from '../common/app.exception';
 import { DispatchQueue } from '../dispatch/dispatch.queue';
 import type { OfferStatus, OrderStatus, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { TrackingPublisher } from '../tracking/tracking.publisher';
 import type { OfferAnswerDto, OfferDto } from './offers.dto';
 import { releaseSlot } from './rider-slots';
 
@@ -20,6 +21,7 @@ export class OffersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly dispatchQueue: DispatchQueue,
+    private readonly tracking: TrackingPublisher,
   ) {}
 
   /** Offers the rider can still accept. */
@@ -32,6 +34,12 @@ export class OffersService {
 
   /** All checks and the assignment happen in one transaction, behind row locks. */
   async accept(riderId: string, offerId: string): Promise<OfferAnswerDto> {
+    const answer = await this.assign(riderId, offerId);
+    this.tracking.orderChanged(answer.order_id);
+    return answer;
+  }
+
+  private assign(riderId: string, offerId: string): Promise<OfferAnswerDto> {
     return this.prisma.$transaction(async (tx) => {
       const offer = await this.lock(tx, riderId, offerId);
       const { orderId } = offer;

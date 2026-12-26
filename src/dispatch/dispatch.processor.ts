@@ -1,7 +1,17 @@
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
-import { Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
+import {
+  Logger,
+  OnApplicationBootstrap,
+  OnApplicationShutdown,
+  OnModuleDestroy,
+} from '@nestjs/common';
 import { DelayedError, type Job } from 'bullmq';
-import { DISPATCH_QUEUE, type DispatchJobData, DispatchQueue } from './dispatch.queue';
+import {
+  DISPATCH_QUEUE,
+  type DispatchJobData,
+  DispatchQueue,
+  settleBeforeClose,
+} from './dispatch.queue';
 import { DispatchService } from './dispatch.service';
 
 export const SWEEP_INTERVAL_MS = 10_000;
@@ -10,7 +20,7 @@ export const SWEEP_INTERVAL_MS = 10_000;
 @Processor(DISPATCH_QUEUE, { concurrency: 10 })
 export class DispatchProcessor
   extends WorkerHost
-  implements OnApplicationBootstrap, OnApplicationShutdown
+  implements OnApplicationBootstrap, OnModuleDestroy, OnApplicationShutdown
 {
   private readonly logger = new Logger(DispatchProcessor.name);
   private sweepTimer?: NodeJS.Timeout;
@@ -34,6 +44,10 @@ export class DispatchProcessor
 
   onApplicationBootstrap(): void {
     this.sweepTimer = setInterval(() => void this.sweep(), SWEEP_INTERVAL_MS);
+  }
+
+  onModuleDestroy(): Promise<void> {
+    return settleBeforeClose(this.worker);
   }
 
   onApplicationShutdown(): void {

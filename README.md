@@ -2,8 +2,9 @@
 
 Order dispatch and live tracking backend. NestJS, PostgreSQL, Redis, BullMQ.
 
-**Working so far:** accounts, roles, menus, orders, payment webhook, rider locations, dispatch and `GET /health`.
-Not built yet: live tracking, AI support, evaluation hooks and the load simulator.
+**Working so far:** accounts, roles, menus, orders, payment webhook, rider locations, dispatch,
+live tracking, evaluation hooks, the load simulator and `GET /health`.
+Not built yet: AI support.
 
 ## Run with Docker
 
@@ -176,6 +177,61 @@ If no rider is free, it tries again after 1 second, then every 5 seconds, and mo
 
 A pending offer counts towards capacity. PostgreSQL locks and constraints, not Redis, make sure
 that an order never gets two riders and a rider never exceeds capacity.
+
+## Live tracking
+
+`GET /api/orders/:id/track` is a Server-Sent Events stream for the order's customer, restaurant,
+assigned rider, or an admin.
+
+```bash
+curl -N -H "Authorization: Bearer $CUSTOMER_TOKEN" localhost:3000/api/orders/<id>/track
+```
+
+Browsers' `EventSource` cannot send headers, so this one route also accepts
+`?access_token=<token>`. Prefer the header: URLs often end up in logs.
+
+| Event | When |
+|---|---|
+| `snapshot` | First, and after every reconnect |
+| `status` | The order status changes |
+| `rider_assigned` | A rider accepts |
+| `location` | The rider moves. Has `lat`, `lng`, `eta_seconds` and `eta_at` |
+| `tracking_unavailable` | The rider sent no location for 60 seconds |
+| `heartbeat` | Every 15 seconds |
+| `end` | Delivered or cancelled. The stream closes |
+
+Without a current location, `tracking_available` is `false` and `reason` says why. A client that
+reconnects with `Last-Event-ID` gets the status changes it missed; browsers do this themselves.
+
+**ETA** = straight-line distance × 1.3 ÷ 20 km/h. Before pickup, it goes via the restaurant. It is
+an approximation that knows nothing about roads or traffic.
+
+## Evaluation hooks
+
+Set `EVAL_MODE=true`. Otherwise the endpoint answers 404.
+
+```bash
+curl -X POST localhost:3000/api/eval/actors -H "Content-Type: application/json" \
+  -d '{"riders":10,"restaurants":5,"customers":10,"near":{"lat":30.7333,"lng":76.7794},"rider_capacity":2}'
+```
+
+It returns IDs and tokens for ordinary users, never admins. Restaurants are exactly at `near` and
+have a menu. Riders start online within 2 km and go offline after 60 seconds without a ping.
+
+**Anyone who can reach the server can create test users while this is on.**
+
+## Load simulator
+
+Uses only HTTP, so it can test a deployment as well. The server needs `EVAL_MODE=true`, and
+`WEBHOOK_SECRET` in your `.env` must match the server's.
+
+```bash
+npm run simulate -- --url http://localhost:3000 --riders 100 --orders 200 --seconds 60
+```
+
+It reports double assignments, capacity violations, dispatch times and success rates, and exits
+with code 1 if anything went wrong. Other options: `--restaurants`, `--customers`, `--capacity`,
+`--streams` (orders followed live), `--reject` (share of offers refused), `--lat`, `--lng`.
 
 ## Money
 

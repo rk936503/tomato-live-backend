@@ -4,6 +4,7 @@ import type { LocationDto } from '../common/location.dto';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
+import { riderChannel } from '../tracking/tracking.publisher';
 
 /** A rider who has not sent a location for this long is offline. */
 export const OFFLINE_AFTER_MS = 60_000;
@@ -54,6 +55,8 @@ export class RiderLocationService {
       .multi()
       .geoadd(POSITIONS_KEY, lng, lat, riderId)
       .zadd(LAST_SEEN_KEY, seenAt.getTime(), riderId)
+      // Reaches customers who are watching this rider. Costs nothing if nobody is.
+      .publish(riderChannel(riderId), JSON.stringify({ lat, lng, at: seenAt.getTime() }))
       .exec();
     return { lat, lng, seenAt };
   }

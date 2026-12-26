@@ -7,9 +7,10 @@ import { type OrderStatus, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { releaseSlot } from '../riders/rider-slots';
 import { restaurantNotFound } from '../restaurants/restaurants.service';
+import { TrackingPublisher } from '../tracking/tracking.publisher';
 import type { OrderRequest } from './create-order.pipe';
 import { decide } from './order-state-machine';
-import { FullOrder, ORDER_INCLUDE, riderIdOf, toOrderDto } from './order.mapper';
+import { assertVisible, ORDER_INCLUDE, riderIdOf, toOrderDto } from './order.mapper';
 import type { OrderDto } from './orders.dto';
 
 /** ₹10,00,000 in paise. Keeps every total far inside the integer column. */
@@ -29,6 +30,7 @@ export class OrdersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly dispatchQueue: DispatchQueue,
+    private readonly tracking: TrackingPublisher,
   ) {}
 
   // ---------------------------------------------------------------- create
@@ -193,6 +195,7 @@ export class OrdersService {
     // After the commit, so the worker can see the new status. A repeated READY
     // adds nothing: the job already exists, or dispatch finds nothing to do.
     if (order.status === 'READY') this.dispatchQueue.start(orderId);
+    this.tracking.orderChanged(orderId);
     return order;
   }
 
@@ -298,19 +301,6 @@ export class OrdersService {
       data: { status: 'REFUND_PENDING' },
     });
   }
-}
-
-/**
- * Returns the order if this user takes part in it. Everyone else gets the same
- * 404 as for an order that does not exist, so nothing is revealed.
- */
-function assertVisible(user: AuthUser, order: FullOrder | null): FullOrder {
-  const allowed =
-    order !== null &&
-    (user.role === 'ADMIN' ||
-      [order.customerId, order.restaurantId, riderIdOf(order)].includes(user.id));
-  if (!allowed) throw new AppException(HttpStatus.NOT_FOUND, 'ORDER_NOT_FOUND', 'Order not found');
-  return order;
 }
 
 function statusTimestamp(status: OrderStatus): Prisma.OrderUpdateInput {

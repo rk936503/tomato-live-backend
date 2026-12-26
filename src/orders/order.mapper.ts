@@ -1,3 +1,6 @@
+import { HttpStatus } from '@nestjs/common';
+import type { AuthUser } from '../auth/auth.types';
+import { AppException } from '../common/app.exception';
 import type { Prisma } from '../generated/prisma/client';
 import type { OrderDto } from './orders.dto';
 
@@ -13,6 +16,19 @@ export type FullOrder = Prisma.OrderGetPayload<{ include: typeof ORDER_INCLUDE }
 
 export function riderIdOf(order: FullOrder): string | null {
   return order.assignments[0]?.riderId ?? null;
+}
+
+/**
+ * Returns the order if this user takes part in it. Everyone else gets the same
+ * 404 as for an order that does not exist, so nothing is revealed.
+ */
+export function assertVisible<T extends FullOrder>(user: AuthUser, order: T | null): T {
+  const allowed =
+    order !== null &&
+    (user.role === 'ADMIN' ||
+      [order.customerId, order.restaurantId, riderIdOf(order)].includes(user.id));
+  if (!allowed) throw new AppException(HttpStatus.NOT_FOUND, 'ORDER_NOT_FOUND', 'Order not found');
+  return order;
 }
 
 export function toOrderDto(order: FullOrder): OrderDto {

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from './auth/auth.module';
 import { ConfigModule } from './config/config.module';
+import { EvalModule } from './eval/eval.module';
 import { HealthModule } from './health/health.module';
 import { RiderLocationModule } from './locations/rider-location.module';
 import { OrdersModule } from './orders/orders.module';
@@ -9,6 +10,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
 import { RestaurantsModule } from './restaurants/restaurants.module';
 import { RidersModule } from './riders/riders.module';
+import { TrackingModule } from './tracking/tracking.module';
 import { UsersModule } from './users/users.module';
 
 /** Root module of the API process. */
@@ -24,6 +26,8 @@ import { UsersModule } from './users/users.module';
     PaymentsModule,
     RiderLocationModule,
     RidersModule,
+    TrackingModule,
+    EvalModule,
     HealthModule,
   ],
 })
