@@ -3,7 +3,8 @@ import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
 import { Roles } from '../../src/auth/auth.decorators';
 import { PrismaService } from '../../src/prisma/prisma.service';
-import { clearDatabase, startApi } from '../helpers/app';
+import { RedisService } from '../../src/redis/redis.service';
+import { clearDatabase, clearRedis, startApi } from '../helpers/app';
 
 /** Exists only in this test, to exercise the global guards and error filter. */
 @Controller('probe')
@@ -43,7 +44,10 @@ describe('Authentication and authorization', () => {
     app = await startApi({}, [ProbeController]);
     prisma = app.get(PrismaService);
   });
-  beforeEach(() => clearDatabase(prisma));
+  beforeEach(async () => {
+    await clearDatabase(prisma);
+    await clearRedis(app.get(RedisService)); // login attempts are counted there
+  });
   afterAll(() => app.close());
 
   function expectError(response: request.Response, status: number, code: string): void {

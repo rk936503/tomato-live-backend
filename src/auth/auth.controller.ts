@@ -1,6 +1,7 @@
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiErrors } from '../common/api-errors.decorator';
+import { RateLimit } from '../common/rate-limit';
 import { Public } from './auth.decorators';
 import { AuthService } from './auth.service';
 import { LoginDto, RegisterDto, SessionDto } from './dto/auth.dto';
@@ -20,10 +21,11 @@ export class AuthController {
   }
 
   @Post('login')
+  @RateLimit(10, 'email') // slows down password guessing
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Exchange an email and password for a token' })
   @ApiOkResponse({ type: SessionDto })
-  @ApiErrors(400, 401)
+  @ApiErrors(400, 401, 429)
   login(@Body() body: LoginDto): Promise<SessionDto> {
     return this.auth.login(body);
   }

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
+import { RateLimitGuard } from '../common/rate-limit';
 import { Env } from '../config/env';
 import { UsersModule } from '../users/users.module';
 import { AuthController } from './auth.controller';
@@ -26,9 +27,10 @@ import { TOKEN_LIFETIME_SECONDS, TokenService } from './token.service';
   providers: [
     AuthService,
     TokenService,
-    // Global guards run in this order: who are you, then are you allowed.
+    // Global guards run in this order: who are you, are you allowed, how often.
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
+    { provide: APP_GUARD, useClass: RateLimitGuard },
   ],
   exports: [TokenService],
 })

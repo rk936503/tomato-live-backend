@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swa
 import { CurrentUser, Roles } from '../auth/auth.decorators';
 import type { AuthUser } from '../auth/auth.types';
 import { ApiErrors } from '../common/api-errors.decorator';
+import { RateLimit } from '../common/rate-limit';
 import { AskDto, AskResultDto, LateOrdersDto } from './support.dto';
 import { SupportService } from './support.service';
 
@@ -13,6 +14,7 @@ export class SupportController {
   constructor(private readonly support: SupportService) {}
 
   @Post('ask')
+  @RateLimit(60)
   @Roles('CUSTOMER')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -24,7 +26,7 @@ export class SupportController {
       '"status", "rider_location" and "delay" always come directly from the database.',
   })
   @ApiOkResponse({ type: AskResultDto })
-  @ApiErrors(400, 401, 403, 404)
+  @ApiErrors(400, 401, 403, 404, 429)
   ask(@CurrentUser() user: AuthUser, @Body() body: AskDto): Promise<AskResultDto> {
     return this.support.ask(user.id, body);
   }

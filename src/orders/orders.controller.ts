@@ -14,6 +14,7 @@ import type { Response } from 'express';
 import { CurrentUser, Roles } from '../auth/auth.decorators';
 import type { AuthUser } from '../auth/auth.types';
 import { ApiErrors } from '../common/api-errors.decorator';
+import { RateLimit } from '../common/rate-limit';
 import { AppException } from '../common/app.exception';
 import { UuidParam } from '../common/uuid-param';
 import { CreateOrderPipe, type OrderRequest } from './create-order.pipe';
@@ -27,6 +28,7 @@ export class OrdersController {
   constructor(private readonly orders: OrdersService) {}
 
   @Post()
+  @RateLimit(600)
   @Roles('CUSTOMER')
   @ApiOperation({
     summary: 'Place an order',
@@ -57,7 +59,7 @@ export class OrdersController {
     },
   })
   @ApiCreatedResponse({ type: OrderDto })
-  @ApiErrors(400, 401, 403, 404)
+  @ApiErrors(400, 401, 403, 404, 429)
   @ApiUnprocessableEntityResponse({
     description: 'IDEMPOTENCY_KEY_REUSED: the key was used with a different request',
   })

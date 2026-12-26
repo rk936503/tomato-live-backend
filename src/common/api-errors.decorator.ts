@@ -7,6 +7,7 @@ const EXAMPLES = {
   403: ['FORBIDDEN', 'Your role cannot do this'],
   404: ['NOT_FOUND', 'Not found'],
   409: ['CONFLICT', 'The request conflicts with the current state'],
+  429: ['RATE_LIMITED', 'Too many requests. Try again in 42 seconds'],
 } as const;
 
 /** Documents the shared error format for the given status codes. */

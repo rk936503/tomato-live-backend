@@ -137,6 +137,16 @@ describe('POST /api/support/ask', () => {
     });
   });
 
+  it('always tells the model whether the order is late', async () => {
+    await prisma.order.update({ where: { id: orderId }, data: { createdAt: minutesAgo(50), readyAt: minutesAgo(20) } });
+    await prisma.payment.update({ where: { orderId }, data: { paidAt: minutesAgo(49) } });
+    groq.play(useTools('getOrderStatus'), say('Your order isn’t late.'));
+    const { body } = await ask().expect(200);
+    const tool = groq.requests[1].body.messages.find((m) => m.role === 'tool');
+    expect(JSON.parse(tool!.content)).toMatchObject({ is_late: true, minutes_late: body.delay.minutes_late });
+    expect(body).toMatchObject({ source: 'fallback', delay: { is_late: true } });
+  });
+
   describe('when the provider fails', () => {
     it.each([401, 429, 500, 503])('gives a factual answer on HTTP %i', async (status) => {
       groq.play(fail(status));

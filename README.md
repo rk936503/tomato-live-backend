@@ -1,10 +1,44 @@
 # Tomato Live
 
-Order dispatch and live tracking backend. NestJS, PostgreSQL, Redis, BullMQ.
+Backend for food delivery in one city: it takes orders, assigns each ready order to the nearest free
+rider, and lets customers follow the rider live with an ETA. No order ever goes to two riders, and
+no rider ever gets more than they can carry.
 
-**Status:** all mandatory features M1 to M7 are built.
+- **Live:** https://api-production-b8238e88.up.railway.app
+- **API docs:** https://api-production-b8238e88.up.railway.app/docs
+- **Design and decisions:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
-## Run with Docker
+## Features
+
+| | Feature | Status |
+|---|---|---|
+| M1 | JWT login, four roles, validation, one error format | Done |
+| M2 | Order state machine, cancellation, idempotent creation | Done |
+| M3 | Rider pings in Redis GEO, offline after 60 seconds | Done |
+| M4 | Dispatch by a queue worker, 30-second offers, safe under concurrency | Done |
+| M5 | Live tracking with SSE and ETA | Done |
+| M6 | Signed payment webhook with replay protection | Done |
+| M7 | AI support with tool calls, delay reasons for operations | Done |
+| G1 | Integration tests for dispatch races | Done |
+| G2 | Load simulator | Done |
+| Bonus | Rate limiting | Done |
+| Bonus | Batching two orders on one route, surge-aware assignment | Not built |
+
+## Architecture in short
+
+One codebase, two processes. The **API** handles HTTP and live streams. The **worker** assigns
+riders, driven by a BullMQ queue. **PostgreSQL** is the source of truth, and its locks and
+constraints prevent double assignment. **Redis** holds live positions, the queue and messages
+between processes.
+
+## Tech stack
+
+Node.js 22, TypeScript, NestJS 11, PostgreSQL 16, Prisma 7, Redis 7, BullMQ, JWT, Server-Sent
+Events, Groq, Swagger, Jest, Docker, Railway.
+
+## Installation
+
+### With Docker
 
 ```bash
 cp .env.example .env
@@ -15,7 +49,7 @@ curl localhost:3000/health
 
 API docs: http://localhost:3000/docs
 
-## Run without Docker for the app
+### Without Docker for the app
 
 Needs Node 22.12 or newer.
 
@@ -27,6 +61,32 @@ npm run db:migrate
 npm run start:dev          # API
 npm run start:worker:dev   # worker, in a second terminal
 ```
+
+## Environment variables
+
+Copy `.env.example` to `.env`. The app checks every setting when it starts and names what is wrong.
+
+| Variable | Required | Meaning |
+|---|---|---|
+| `DATABASE_URL` | Yes | PostgreSQL |
+| `REDIS_URL` | Yes | Redis |
+| `JWT_SECRET` | Yes | At least 32 characters: `openssl rand -hex 32` |
+| `WEBHOOK_SECRET` | Yes | Shared with the payment provider |
+| `EVAL_MODE` | No, `false` | `true` enables the evaluation hooks |
+| `LLM_API_KEY` | No | Groq key. Without it, support gives plain answers |
+| `LLM_MODEL` | No | Default `openai/gpt-oss-120b` |
+| `DISPATCH_RADIUS_KM` | No | Default `5` |
+| `PORT` | No | Default `3000` |
+| `NODE_ENV` | No | `development`, `test` or `production` |
+
+## Database migrations
+
+```bash
+npm run db:migrate       # apply all migrations (production and local)
+npm run db:migrate:dev   # create a new one after changing prisma/schema.prisma
+```
+
+Docker Compose and Railway apply migrations automatically before the API starts.
 
 ## Tests
 
@@ -276,6 +336,19 @@ app; this is safe because repeats never apply twice. `Response time` is what you
 measured and `on the server` is the part the server needed, so the difference is the network. Other options: `--restaurants`, `--customers`, `--capacity`,
 `--streams` (orders followed live), `--reject` (share of offers refused), `--lat`, `--lng`.
 
+## Rate limits
+
+Counted per account and minute. Responses carry `RateLimit-Limit`, `RateLimit-Remaining` and
+`RateLimit-Reset`. Beyond the limit: 429 `RATE_LIMITED` with `Retry-After`.
+
+| Route | Per minute |
+|---|---|
+| `POST /api/auth/login` | 10 per email |
+| `POST /api/support/ask` | 60, of which 20 use the LLM |
+| `POST /api/orders` | 600 |
+| `POST /api/riders/:id/location` | 600 (normal is 12) |
+| Any other route, signed in | 3,000 in total |
+
 ## Money
 
 All amounts are whole numbers of paise. `100` means ₹1.00.
@@ -307,3 +380,24 @@ One project with four services: Postgres, Redis, `api` and `worker`.
 6. Keep serverless (app sleeping) off for every service.
 7. Open `https://<your-domain>/health`. It must say `"status":"ok"`, which proves that the
    database, Redis and the worker are all running.
+
+## AI usage log
+
+This project was built with AI assistance, as the brief allows.
+
+| Tool | Used for |
+|---|---|
+| Claude | Architecture proposal, code, tests, debugging and documentation, one phase at a time |
+| Groq (`openai/gpt-oss-120b`) | Answers in the running product, see [AI support](#ai-support) |
+
+How it was used:
+
+- I set the requirements, technology stack and phases, reviewed and approved the architecture, and
+  corrected it: paise for all money, menu prices controlled by the server, pending offers counting
+  towards capacity, and safe handling of duplicate webhooks.
+- I ran every phase on my own computer, deployed it to Railway, and ran the load test and the AI
+  check against the live server.
+- My runs found problems that were then fixed: tests reaching the wrong PostgreSQL, race tests too
+  slow for my computer, and a load simulator that did not repeat lost requests.
+- Tests run against real PostgreSQL and Redis. For the main protections (locks, deadline, signature
+  replay, access and answer checks), the protection was removed to confirm that a test fails.

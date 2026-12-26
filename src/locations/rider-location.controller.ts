@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiParam, ApiTags } from '@
 import { CurrentUser, Roles } from '../auth/auth.decorators';
 import type { AuthUser } from '../auth/auth.types';
 import { ApiErrors } from '../common/api-errors.decorator';
+import { RateLimit } from '../common/rate-limit';
 import { UuidParam } from '../common/uuid-param';
 import { assertOwnRider } from '../riders/own-rider';
 import { PingDto, PingResultDto } from './rider-location.dto';
@@ -15,6 +16,7 @@ export class RiderLocationController {
   constructor(private readonly locations: RiderLocationService) {}
 
   @Post(':id/location')
+  @RateLimit(600) // normal is 12
   @Roles('RIDER')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -23,7 +25,7 @@ export class RiderLocationController {
   })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiOkResponse({ type: PingResultDto })
-  @ApiErrors(400, 401, 403, 404)
+  @ApiErrors(400, 401, 403, 404, 429)
   async ping(
     @CurrentUser() user: AuthUser,
     @UuidParam('id') id: string,

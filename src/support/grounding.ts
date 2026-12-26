@@ -35,6 +35,14 @@ const CLAIMS: { pattern: RegExp; isTrue: (facts: Facts) => boolean }[] = [
     isTrue: (f) => f.payment_status !== 'PENDING',
   },
   { pattern: /\b(order|it) is (running )?(late|delayed)\b/i, isTrue: (f) => f.is_late },
+  {
+    pattern: /\b(is not|isn['’]t|not) (running |currently |yet )?(late|delayed)\b|\bon time\b/i,
+    isTrue: (f) => !f.is_late,
+  },
+  {
+    pattern: /\b(has not|hasn['’]t|not yet) been (delivered|cancell?ed)\b/i,
+    isTrue: (f) => f.status !== 'DELIVERED' && f.status !== 'CANCELLED',
+  },
 ];
 
 const UUID = /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi;

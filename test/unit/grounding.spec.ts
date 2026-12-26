@@ -26,6 +26,14 @@ describe('findInvention', () => {
     'Sorry, your order is running late.',
   ])('rejects: %s', (answer) => expect(check(answer)).not.toBeNull());
 
+  it('does not let the AI deny a real delay or delivery', () => {
+    for (const answer of ['Your order isn’t late.', "It isn't late.", 'It is not running late.', 'It is on time.']) {
+      expect(check(answer)).toBeNull();
+      expect(check(answer, { is_late: true })).not.toBeNull();
+    }
+    expect(check('It hasn’t been delivered yet.', { status: 'DELIVERED' })).not.toBeNull();
+  });
+
   it('accepts the same statements when they are true', () => {
     expect(check('Your order has been delivered.', { status: 'DELIVERED' })).toBeNull();
     expect(check('Your food is on its way to you!', { status: 'PICKED_UP' })).toBeNull();

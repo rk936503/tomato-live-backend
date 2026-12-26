@@ -34,12 +34,16 @@ export class SupportTools {
 
   async getOrderStatus(orderId: string, customerId: string) {
     const order = await this.load(orderId, customerId);
+    // Included here because models like to mention it without asking for it.
+    const { is_late, minutes_late } = analyseDelay(order, new Date());
     return {
       status: order.status,
       meaning: MEANING[order.status],
       payment_status: order.payment?.status ?? 'PENDING',
       rider_assigned: riderIdOf(order) !== null,
       placed_minutes_ago: minutesAgo(order.createdAt),
+      is_late,
+      minutes_late,
     };
   }
 
