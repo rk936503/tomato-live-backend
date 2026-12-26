@@ -72,6 +72,15 @@ describe('GET /health (real PostgreSQL and Redis)', () => {
     await redis.stop();
   }, 20_000);
 
+  it('reports how long the server worked on each request', async () => {
+    app = await startApi();
+    const server = app.getHttpServer();
+    for (const path of ['/health', '/api/nope']) {
+      const { headers } = await request(server).get(path);
+      expect(headers['server-timing']).toMatch(/^app;dur=\d+\.\d$/);
+    }
+  });
+
   it('serves the OpenAPI document at /docs', async () => {
     app = await startApi();
     await request(app.getHttpServer()).get('/docs').expect(200);

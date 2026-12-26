@@ -62,42 +62,76 @@ interface TrackedOrder {
 const orders = new Map<string, TrackedOrder>();
 const problems: string[] = [];
 const mismatches: string[] = [];
-const httpErrors = new Map<string, number>();
+const errors = new Map<string, number>(); // failed for good, after all attempts
+const retries = new Map<string, number>(); // failed once, then asked again
+const latency: number[] = []; // what this computer measured
+const serverTime: number[] = []; // the part the server says it needed
 const stream = { opened: 0, assigned: 0, locations: 0, delivered: 0 };
 let requests = 0;
 let running = true;
 
+/**
+ * Sends a request like a real app: if the answer gets lost, it asks again, up
+ * to 4 times. That is safe because every endpoint is idempotent: a repeat has
+ * the same Idempotency-Key, event ID, offer or status and changes nothing twice.
+ */
 async function call<T>(
   method: string,
   path: string,
   options: { token?: string; body?: unknown; headers?: Record<string, string> } = {},
 ): Promise<{ status: number; data: T }> {
-  requests++;
   const body = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
-  try {
-    const response = await fetch(config.url + path, {
-      method,
-      headers: {
-        ...(body && { 'Content-Type': 'application/json' }),
-        ...(options.token && { Authorization: `Bearer ${options.token}` }),
-        ...options.headers,
-      },
-      body,
-      signal: AbortSignal.timeout(20_000),
-    });
-    const data = (await response.json()) as T;
-    // 409 is a normal answer here, for example an offer that just expired.
-    if (!response.ok && response.status !== 409) countError(`${method} ${path}`, response.status);
-    return { status: response.status, data };
-  } catch (error) {
-    countError(`${method} ${path}`, (error as Error).name);
-    return { status: 0, data: {} as T };
+  for (let attempt = 1; ; attempt++) {
+    requests++;
+    let problem: string;
+    try {
+      const start = performance.now();
+      const response = await fetch(config.url + path, {
+        method,
+        headers: {
+          ...(body && { 'Content-Type': 'application/json' }),
+          ...(options.token && { Authorization: `Bearer ${options.token}` }),
+          ...options.headers,
+        },
+        body,
+        signal: AbortSignal.timeout(20_000),
+      });
+      const text = await response.text();
+      latency.push(performance.now() - start);
+      const timing = /dur=([\d.]+)/.exec(response.headers.get('server-timing') ?? '');
+      if (timing) serverTime.push(Number(timing[1]));
+
+      const data = parse<T>(text);
+      if (data !== undefined && response.status < 500) {
+        // 409 is a normal answer here, for example an offer that just expired.
+        if (!response.ok && response.status !== 409) count(errors, method, path, response.status);
+        return { status: response.status, data };
+      }
+      problem = `HTTP ${response.status}${data === undefined ? `, not JSON (${text.length} bytes)` : ''}`;
+    } catch (error) {
+      const { name, cause } = error as Error & { cause?: { code?: string } };
+      problem = name === 'TimeoutError' ? 'no answer in 20 s' : `connection ${cause?.code ?? 'lost'}`;
+    }
+    if (attempt === 4) {
+      count(errors, method, path, problem);
+      return { status: 0, data: {} as T };
+    }
+    count(retries, method, path, problem);
+    await sleep(250 * attempt);
   }
 }
 
-function countError(route: string, reason: string | number): void {
-  const key = `${route.replace(/[0-9a-f-]{36}/g, ':id')} -> ${reason}`;
-  httpErrors.set(key, (httpErrors.get(key) ?? 0) + 1);
+function parse<T>(text: string): T | undefined {
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+function count(into: Map<string, number>, method: string, path: string, reason: string | number): void {
+  const key = `${method} ${path.replace(/[0-9a-f-]{36}/g, ':id')} -> ${reason}`;
+  into.set(key, (into.get(key) ?? 0) + 1);
 }
 
 // ------------------------------------------------------------------- orders
@@ -111,7 +145,7 @@ async function placeOrder(customer: Actor, restaurant: Actor, follow: boolean): 
   if (status !== 201) return;
   const order: TrackedOrder = { id: data.id, riders: [], delivered: false };
   orders.set(order.id, order);
-  if (follow) void followOrder(order.id, customer).catch(() => countError('GET /track', 'closed'));
+  if (follow) void followOrder(order.id, customer).catch(() => count(errors, 'GET', '/track', 'closed'));
 
   const event = JSON.stringify({
     id: `sim_${randomUUID()}`,
@@ -137,7 +171,7 @@ async function followOrder(orderId: string, customer: Actor): Promise<void> {
   const response = await fetch(`${config.url}/api/orders/${orderId}/track`, {
     headers: { Authorization: `Bearer ${customer.token}` },
   });
-  if (!response.ok || !response.body) return countError('GET /track', response.status);
+  if (!response.ok || !response.body) return count(errors, 'GET', '/track', response.status);
   stream.opened++;
   let text = '';
   const decoder = new TextDecoder();
@@ -204,9 +238,12 @@ async function runRider(rider: Actor & { capacity: number }): Promise<void> {
 function percentiles(numbers: number[]): string {
   if (numbers.length === 0) return 'no data';
   const sorted = [...numbers].sort((a, b) => a - b);
-  const at = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
-  return `median ${at(0.5)} ms, 95% within ${at(0.95)} ms, slowest ${sorted.at(-1)} ms`;
+  const at = (p: number) =>
+    Math.round(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))]);
+  return `median ${at(0.5)} ms, 95% within ${at(0.95)} ms, slowest ${at(1)} ms`;
 }
+
+const total = (counts: Map<string, number>) => [...counts.values()].reduce((a, b) => a + b, 0);
 
 async function main(): Promise<void> {
   if (!process.env.WEBHOOK_SECRET) throw new Error('Set WEBHOOK_SECRET in the environment or .env');
@@ -245,21 +282,30 @@ async function main(): Promise<void> {
   running = false;
   await Promise.all(riders);
 
+  const seconds = ((Date.now() - started) / 1000).toFixed(0);
+
   // Ask the server too: its answer must match what the riders were told.
-  for (const order of orders.values()) {
-    if (order.riders.length > 1) problems.push(`Order ${order.id} has ${order.riders.length} riders`);
-    if (order.riders.length !== 1) continue;
-    const { token } = actors.riders.find((rider) => rider.id === order.riders[0])!;
-    const { data } = await call<{ rider_id?: string }>('GET', `/api/orders/${order.id}`, { token });
-    if (data.rider_id !== order.riders[0]) mismatches.push(order.id);
-  }
+  const tokens = new Map(actors.riders.map((rider) => [rider.id, rider.token]));
+  const toCheck = [...orders.values()];
+  const checkNext = async (): Promise<void> => {
+    for (let order = toCheck.pop(); order; order = toCheck.pop()) {
+      if (order.riders.length > 1) problems.push(`Order ${order.id} has ${order.riders.length} riders`);
+      if (order.riders.length !== 1) continue;
+      const [riderId] = order.riders;
+      const { data } = await call<{ rider_id?: string }>('GET', `/api/orders/${order.id}`, {
+        token: tokens.get(riderId),
+      });
+      if (data.rider_id !== riderId) mismatches.push(order.id);
+    }
+  };
+  await Promise.all(Array.from({ length: 20 }, checkNext));
 
   const all = [...orders.values()];
   const assigned = all.filter((o) => o.assignedAt !== undefined);
   const share = (n: number) => `${n} of ${config.orders} (${((100 * n) / config.orders).toFixed(1)}%)`;
   const doubles = all.filter((o) => o.riders.length > 1).length;
   console.log(`
-Finished in      ${((Date.now() - started) / 1000).toFixed(0)} s, ${requests} requests
+Finished in      ${seconds} s, ${requests} requests
 Assigned         ${share(assigned.length)}
 Delivered        ${share(delivered())}
 Double assigned  ${doubles}
@@ -269,14 +315,18 @@ READY to offer   ${percentiles(all.flatMap((o) => (o.offeredAt && o.readyAt ? [o
 READY to accept  ${percentiles(assigned.map((o) => (o.assignedAt as number) - (o.readyAt as number)))}
                  (riders look for offers every ${POLL_MS} ms, which is included)
 Live streams     ${stream.opened} opened; assignment seen in ${stream.assigned}, location in ${stream.locations}, delivery in ${stream.delivered}
-HTTP errors      ${httpErrors.size === 0 ? 'none' : ''}`);
-  httpErrors.forEach((count, key) => console.log(`                 ${count} × ${key}`));
+Response time    ${percentiles(latency)}
+  on the server  ${serverTime.length ? percentiles(serverTime) : 'not reported'}
+Lost answers     ${total(retries)} (asked again)
+Failed requests  ${total(errors)}`);
+  retries.forEach((n, key) => console.log(`                 again: ${n} × ${key}`));
+  errors.forEach((n, key) => console.log(`                 FAILED: ${n} × ${key}`));
   problems.slice(0, 10).forEach((problem) => console.log(`PROBLEM: ${problem}`));
 
   const ok =
     problems.length === 0 &&
     mismatches.length === 0 &&
-    httpErrors.size === 0 && delivered() === config.orders;
+    errors.size === 0 && delivered() === config.orders;
   console.log(ok ? '\nPASSED' : '\nFAILED');
   process.exit(ok ? 0 : 1);
 }

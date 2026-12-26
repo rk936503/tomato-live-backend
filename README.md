@@ -230,7 +230,9 @@ npm run simulate -- --url http://localhost:3000 --riders 100 --orders 200 --seco
 ```
 
 It reports double assignments, capacity violations, dispatch times and success rates, and exits
-with code 1 if anything went wrong. Other options: `--restaurants`, `--customers`, `--capacity`,
+with code 1 if anything went wrong. If an answer gets lost on the way, it asks again, like a real
+app; this is safe because repeats never apply twice. `Response time` is what your computer
+measured and `on the server` is the part the server needed, so the difference is the network. Other options: `--restaurants`, `--customers`, `--capacity`,
 `--streams` (orders followed live), `--reject` (share of offers refused), `--lat`, `--lng`.
 
 ## Money
