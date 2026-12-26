@@ -51,9 +51,14 @@ export class Env {
   @Max(100)
   DISPATCH_RADIUS_KM: number = 5;
 
+  /** Groq API key. Without it, support answers come from the fallback. */
   @IsOptional()
   @IsString()
   LLM_API_KEY?: string;
+
+  /** A Groq model that supports tool calling. */
+  @IsString()
+  LLM_MODEL: string = 'openai/gpt-oss-120b';
 }
 
 /** Validates settings at startup. Errors name the setting but never print its value. */
@@ -69,6 +74,7 @@ export function loadEnv(source: NodeJS.ProcessEnv): Env {
     'EVAL_MODE',
     'DISPATCH_RADIUS_KM',
     'LLM_API_KEY',
+    'LLM_MODEL',
   ]) {
     const value = source[key];
     // An empty line in .env ("LLM_API_KEY=") means "not set".

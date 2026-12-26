@@ -1,6 +1,6 @@
 {
   "name": "tomato-live",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Order dispatch and live tracking backend",
   "private": true,
   "engines": {
@@ -12,6 +12,7 @@
     "db:migrate:dev": "prisma migrate dev",
     "admin:create": "node dist/scripts/create-admin.js",
     "simulate": "tsx scripts/simulate-dispatch.ts",
+    "check:support": "tsx scripts/check-support.ts",
     "build": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && prisma generate && nest build",
     "typecheck": "tsc --noEmit",
     "start:dev": "nest start --watch",

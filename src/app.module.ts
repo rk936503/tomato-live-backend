@@ -10,6 +10,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
 import { RestaurantsModule } from './restaurants/restaurants.module';
 import { RidersModule } from './riders/riders.module';
+import { SupportModule } from './support/support.module';
 import { TrackingModule } from './tracking/tracking.module';
 import { UsersModule } from './users/users.module';
 
@@ -27,6 +28,7 @@ import { UsersModule } from './users/users.module';
     RiderLocationModule,
     RidersModule,
     TrackingModule,
+    SupportModule,
     EvalModule,
     HealthModule,
   ],

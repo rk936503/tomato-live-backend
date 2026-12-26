@@ -2,9 +2,7 @@
 
 Order dispatch and live tracking backend. NestJS, PostgreSQL, Redis, BullMQ.
 
-**Working so far:** accounts, roles, menus, orders, payment webhook, rider locations, dispatch,
-live tracking, evaluation hooks, the load simulator and `GET /health`.
-Not built yet: AI support.
+**Status:** all mandatory features M1 to M7 are built.
 
 ## Run with Docker
 
@@ -206,6 +204,49 @@ reconnects with `Last-Event-ID` gets the status changes it missed; browsers do t
 **ETA** = straight-line distance × 1.3 ÷ 20 km/h. Before pickup, it goes via the restaurant. It is
 an approximation that knows nothing about roads or traffic.
 
+## AI support
+
+`POST /api/support/ask` (customers only) answers questions such as "Where is my order?" and
+"Why is my order late?".
+
+```bash
+curl -X POST localhost:3000/api/support/ask -H "Authorization: Bearer $CUSTOMER_TOKEN" \
+  -H "Content-Type: application/json" -d '{"question":"Where is my order?","order_id":"<id>"}'
+```
+
+`order_id` is optional; without it, the newest unfinished order is used. The provider is Groq. Set
+`LLM_API_KEY`, and optionally `LLM_MODEL` (default `openai/gpt-oss-120b`), on the API.
+
+1. The server reads the facts from the database, which also checks that the order is the caller's.
+2. The model must call tools (`getOrderStatus`, `getRiderLocation`, `getOrderTimeline`,
+   `calculateOrderDelay`, `classifyDelayReason`). They take no arguments, so the model cannot
+   choose an order or a customer.
+3. The server checks the answer: every number must come from a tool result, and common English
+   statements such as "was delivered" must be true.
+4. If the provider fails, is too slow, or the answer does not pass, the customer gets a plain
+   answer from the same data. `source` is `ai` or `fallback`.
+
+`status`, `rider_location` and `delay` in the response always come from the database. Names,
+addresses, IDs and coordinates are not sent to Groq. The customer's own question is.
+
+Check the real provider on a running server (needs `EVAL_MODE=true`):
+
+```bash
+npm run check:support -- http://localhost:3000
+```
+
+**Delay reasons.** An order is late when its current stage, or the order as a whole, takes longer
+than planned. The reason is the stage that went over the most.
+
+| Reason | Stage | Planned |
+|---|---|---|
+| `PAYMENT_DELAY` | Placed → paid | 5 min |
+| `RESTAURANT_PREPARATION_DELAY` | Paid → ready | 20 min |
+| `RIDER_ASSIGNMENT_DELAY` | Ready → rider accepted | 2 min |
+| `RIDER_TRAVEL_DELAY` | Rider accepted → delivered | 10 min + the drive |
+
+Operations can list late orders with their reasons at `GET /api/support/delays` (admin).
+
 ## Evaluation hooks
 
 Set `EVAL_MODE=true`. Otherwise the endpoint answers 404.
@@ -258,6 +299,8 @@ One project with four services: Postgres, Redis, `api` and `worker`.
    | `WEBHOOK_SECRET` | `whsec_aiopen_r2_test` |
    | `EVAL_MODE` | `true` |
    | `DISPATCH_RADIUS_KM` | Optional, default `5` |
+   | `LLM_API_KEY` | Groq API key. Needed on `api` only |
+   | `LLM_MODEL` | Optional, default `openai/gpt-oss-120b` |
 
    The names before the dot must match your database service names. Railway sets `PORT`.
 5. Generate a public domain for `api` only. The worker needs none.
